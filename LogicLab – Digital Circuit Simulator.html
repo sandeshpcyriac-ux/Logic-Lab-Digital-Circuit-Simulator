@@ -1,0 +1,120 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>LogicLab – Digital Circuit Simulator</title>
+<style>
+:root{--bg:#eceae4;--pn:#fbfaf7;--tx:#1b1e23;--mu:#667;--bd:#d3d0c7;--ac:#b45309;--ac2:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1318;--pn:#171c23;--tx:#e6e9ee;--mu:#8b95a3;--bd:#2a313b;--ac:#ffb020;--ac2:#1a1200;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1318;--pn:#171c23;--tx:#e6e9ee;--mu:#8b95a3;--bd:#2a313b;--ac:#ffb020;--ac2:#1a1200;color-scheme:dark}
+html,body{height:100%;margin:0}body{background:var(--bg);color:var(--tx);font:14px/1.45 "Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--bd);background:var(--pn)}
+h1{font:700 17px/1 "Courier New",monospace;margin:0 10px 0 2px;letter-spacing:-.5px}
+button{font:inherit;background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:5px 10px;cursor:pointer}
+button:hover{border-color:var(--ac)}button:focus-visible,textarea:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+button.on{background:var(--ac);color:var(--ac2);border-color:var(--ac);font-weight:600}
+#st{margin-left:auto;font-size:13px;color:var(--mu)}#st.bad{color:#e5484d;font-weight:600}
+main{flex:1;display:grid;grid-template-columns:140px 1fr 320px;min-height:0}
+aside{background:var(--pn);padding:8px;overflow:auto;display:flex;flex-direction:column;gap:4px;border-right:1px solid var(--bd)}
+aside b{font-size:12px;color:var(--mu);margin-top:6px}aside button{text-align:left}
+#cv{position:relative;min-height:300px}canvas#c{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#rp{background:var(--pn);border-left:1px solid var(--bd);display:flex;flex-direction:column;min-height:0;overflow:auto}
+#tabs{display:flex;border-bottom:1px solid var(--bd)}#tabs button{flex:1;border:0;border-radius:0;background:none;padding:8px 2px}#tabs button.on{background:none;color:var(--ac);border-bottom:2px solid var(--ac)}
+.tab{display:none;padding:10px;gap:8px;flex-direction:column}.tab.on{display:flex}
+#meter{font:700 26px "Courier New",monospace;background:#16301f;color:#7dff9b;padding:10px;border-radius:6px;text-align:center}
+#sc{width:100%;height:150px;background:#08120d;border-radius:6px}
+textarea{width:100%;box-sizing:border-box;background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:6px;font:12px/1.4 "Courier New",monospace;padding:6px}
+table{border-collapse:collapse}td,th{border:1px solid var(--bd);padding:2px 8px;text-align:center}.mu{color:var(--mu);font-size:13px;margin:0}
+@media(max-width:900px){main{grid-template-columns:1fr;overflow:auto;display:block}aside{flex-direction:row;flex-wrap:wrap;border:0}#cv{height:60vh}#rp{border:0}}
+</style></head><body>
+<header><h1>LogicLab</h1>
+<button id="run" class="on">Pause</button><button id="view">View: Breadboard</button><button id="probe">Probe</button><button id="del">Delete selected</button><button id="ex">Example</button><button id="clr">Clear</button><span id="st">Running</span></header>
+<main><aside id="lib"></aside><div id="cv"><canvas id="c"></canvas></div>
+<div id="rp"><div id="tabs"><button data-t="ins" class="on">Meters</button><button data-t="code">Code</button><button data-t="inf">Parts</button><button data-t="prj">Project</button></div>
+<div class="tab on" id="ins"><p class="mu">Turn on Probe, then click pins. Probes alternate between scope channel 1 (amber) and 2 (cyan).</p><div id="meter">-- V</div><canvas id="sc" width="600" height="300"></canvas></div>
+<div class="tab" id="code"><p class="mu">Arduino-style code for the MCU part: setup(), loop(), digitalWrite(0-3, v), digitalRead(0-1), millis().</p><textarea id="src" rows="14" spellcheck="false"></textarea><button id="up">Upload to MCU</button><p class="mu" id="err"></p></div>
+<div class="tab" id="inf"><b id="in">Select a part</b><p class="mu" id="id">Click any part on the board to see its pinout and behavior.</p><div id="tt"></div></div>
+<div class="tab" id="prj"><div><button id="sv">Save</button> <button id="ld">Load</button> <button id="ex2">Export</button> <button id="im">Import</button></div><textarea id="js" rows="12" placeholder="Export puts your circuit here as text. Paste text here and press Import to restore it." spellcheck="false"></textarea><p class="mu" id="pm"></p></div></div></main>
+<script>
+const $=s=>document.querySelector(s),cv=$('#c'),ctx=cv.getContext('2d');
+const G2=[[0,15,'A'],[0,45,'B'],[80,30,'Y']];
+const GATES={and:['74HC08','&',(a,b)=>a&b],or:['74HC32','≥1',(a,b)=>a|b],xor:['74HC86','=1',(a,b)=>a^b],nand:['74HC00','&',(a,b)=>1-(a&b),1],nor:['74HC02','≥1',(a,b)=>1-(a|b),1],not:['74HC04','1',a=>1-a,1]};
+const T={vcc:[40,30,[[20,30,'+5V']],'+5V Supply'],gnd:[40,30,[[20,0,'GND']],'Ground'],sw:[60,40,[[0,20,'A'],[60,20,'B']],'Toggle Switch'],btn:[60,40,[[0,20,'A'],[60,20,'B']],'Push Button'],led:[40,60,[[20,0,'A'],[20,60,'K']],'LED'],res:[80,30,[[0,15,'1'],[80,15,'2']],'Resistor 330Ω'],clk:[60,40,[[60,20,'CLK']],'Clock 1 Hz'],mcu:[100,140,[[0,30,'I0'],[0,60,'I1'],[100,20,'P0'],[100,50,'P1'],[100,80,'P2'],[100,110,'P3']],'Microcontroller']};
+for(const g in GATES)T[g]=[80,60,g=='not'?[[0,30,'A'],[80,30,'Y']]:G2,g.toUpperCase()+' Gate ('+GATES[g][0]+')'];
+const INFO={vcc:'Fixed 5 V rail. Feed switches and chip inputs from it. Never connect it straight to GND: that is a short circuit.',gnd:'0 V reference. Every circuit needs a return path to here.',sw:'Click to close or open. Joins pin A to pin B when closed.',btn:'Hold the mouse down to join A and B; release to open.',led:'Lights when the top pin (anode) is high and the bottom pin (cathode) is low. Needs a series resistor: 5 V straight in burns it out. Click a burned LED to replace it.',res:'Limits current. Passes the signal through and protects parts like LEDs.',clk:'Outputs a 1 Hz square wave: 0.5 s high, 0.5 s low.',mcu:'Programmable board. Inputs I0-I1, outputs P0-P3. Write its program in the Code tab and press Upload.'};
+let comps=[],wires=[],sel=null,selW=null,run=true,bb=true,probeMode=false,wiring=null,drag=null,mouse=[0,0],nid=1,pv={},outs=[0,0,0,0],probes=[null,null],slot=1,lastP=null,t0=performance.now(),prog={},dpr=1;
+const P=(c,i)=>[c.x+T[c.t][2][i][0],c.y+T[c.t][2][i][1]],byId=id=>comps.find(c=>c.id==id);
+const add=(t,x,y)=>{const c={id:nid++,t,x,y,on:0};comps.push(c);return c};
+const w=(a,i,b,j)=>wires.push({a:a.id+':'+i,b:b.id+':'+j});
+$('#lib').innerHTML='<b>Sources</b>'+['vcc','gnd','clk'].map(btn).join('')+'<b>Inputs</b>'+['sw','btn'].map(btn).join('')+'<b>Output</b>'+['led'].map(btn).join('')+'<b>Passive</b>'+['res'].map(btn).join('')+'<b>Logic ICs</b>'+Object.keys(GATES).map(btn).join('')+'<b>Brains</b>'+['mcu'].map(btn).join('');
+function btn(t){return `<button data-a="${t}">${T[t][3].replace(/ \(.*/,'')}</button>`}
+$('#lib').onclick=e=>{const t=e.target.dataset.a;if(!t)return;const n=comps.length;sel=add(t,100+(n%6)*40,80+(n%5)*40);selW=null;info()};
+function nets(){const p={};const f=k=>{if(p[k]===undefined)p[k]=k;return p[k]===k?k:(p[k]=f(p[k]))};wires.forEach(x=>p[f(x.a)]=f(x.b));comps.forEach(c=>{if((c.t=='sw'||c.t=='btn')&&c.on)p[f(c.id+':0')]=f(c.id+':1')});return f}
+let f=nets(),short=false;
+function step(){f=nets();short=false;const now=performance.now()-t0,clk=Math.floor(now/500)%2;
+ if(prog.loop)try{prog.loop();$('#err').textContent=''}catch(e){$('#err').textContent='Error: '+e.message}
+ let prev=pv;for(let it=0;it<8;it++){const nv={},set=(k,v)=>{const r=f(k);if(nv[r]!==undefined&&nv[r]!==v)short=true;nv[r]=v},get=k=>prev[f(k)];
+  comps.forEach(c=>{const k=i=>c.id+':'+i;if(c.t=='vcc')set(k(0),1);else if(c.t=='gnd')set(k(0),0);else if(c.t=='clk')set(k(0),clk);else if(c.t=='mcu')outs.forEach((v,i)=>set(k(i+2),v));else if(GATES[c.t]){const n=c.t=='not',a=get(k(0))?1:0;set(k(n?1:2),n?GATES.not[2](a):GATES[c.t][2](a,get(k(1))?1:0))}});
+  comps.forEach(c=>{if(c.t=='res'){const a=f(c.id+':0'),b=f(c.id+':1');if(nv[a]!==undefined&&nv[b]===undefined)nv[b]=nv[a];else if(nv[b]!==undefined&&nv[a]===undefined)nv[a]=nv[b]}});prev=nv}
+ pv=prev;const vr=comps.filter(c=>c.t=='vcc').map(c=>f(c.id+':0')),gr=comps.filter(c=>c.t=='gnd').map(c=>f(c.id+':0'));let burn=false;
+ comps.forEach(c=>{if(c.t!='led')return;const a=pv[f(c.id+':0')],k=pv[f(c.id+':1')];c.lit=!c.burnt&&a===1&&k===0;if(a===1&&k===0&&vr.includes(f(c.id+':0'))&&gr.includes(f(c.id+':1')))c.burnt=1;if(c.burnt)burn=1});
+ probes.forEach(p=>{if(p){const v=pv[f(p.k)];p.h.push(v===undefined?-1:v);if(p.h.length>240)p.h.shift()}});
+ if(lastP){const v=pv[f(lastP)];$('#meter').textContent=v===undefined?'floating':v?'5.00 V':'0.00 V'}
+ const s=$('#st');s.className=short||burn?'bad':'';s.textContent=short?'Short circuit: +5V meets GND':burn?'LED burned out: add a resistor':run?'Running':'Paused'}
+setInterval(()=>{if(run)step()},50);
+function compile(){const code=$('#src').value;try{const dw=(p,v)=>{outs[p|0]=v?1:0},dr=i=>pv[f(mcuId()+':'+(i|0))]===1?1:0;
+ const o=new Function('digitalWrite','digitalRead','millis','pinMode',code+';return{setup:typeof setup=="function"?setup:null,loop:typeof loop=="function"?loop:null}')(dw,dr,()=>performance.now()-t0,()=>{});prog=o;if(o.setup)o.setup();$('#err').textContent='Uploaded.'}catch(e){prog={};$('#err').textContent='Error: '+e.message}}
+const mcuId=()=>(comps.find(c=>c.t=='mcu')||{id:0}).id;
+$('#src').value=`function setup(){}\nfunction loop(){\n  // P0 blinks twice a second\n  digitalWrite(0, Math.floor(millis()/250) % 2);\n  // P1 copies input I0\n  digitalWrite(1, digitalRead(0));\n}`;
+$('#up').onclick=compile;
+function info(){const c=sel;if(!c){$('#in').textContent='Select a part';$('#id').textContent='Click any part on the board to see its pinout and behavior.';$('#tt').innerHTML='';return}
+ $('#in').textContent=T[c.t][3];const g=GATES[c.t];$('#id').textContent=(INFO[c.t]||'Logic gate. Inputs on the left, output Y on the right. Real chips also need power on VCC and GND; this simulator powers them for you.')+' Pins: '+T[c.t][2].map(p=>p[2]).join(', ')+'.';
+ $('#tt').innerHTML=g?'<table><tr>'+(c.t=='not'?'<th>A</th>':'<th>A</th><th>B</th>')+'<th>Y</th></tr>'+(c.t=='not'?[0,1].map(a=>`<tr><td>${a}</td><td>${g[2](a)}</td></tr>`):[[0,0],[0,1],[1,0],[1,1]].map(([a,b])=>`<tr><td>${a}</td><td>${b}</td><td>${g[2](a,b)}</td></tr>`)).join('')+'</table>':''}
+function size(){const r=$('#cv').getBoundingClientRect();dpr=devicePixelRatio||1;cv.width=r.width*dpr;cv.height=r.height*dpr}
+new ResizeObserver(size).observe($('#cv'));size();
+const WC=['#e5484d','#3b82f6','#f5c542','#22c55e','#a855f7','#fb923c'];
+function wpath(a,b,i){ctx.beginPath();ctx.moveTo(...a);if(bb)ctx.quadraticCurveTo((a[0]+b[0])/2,(a[1]+b[1])/2-28,...b);else{const m=(a[0]+b[0])/2;ctx.lineTo(m,a[1]);ctx.lineTo(m,b[1]);ctx.lineTo(...b)}ctx.stroke()}
+function draw(){ctx.setTransform(dpr,0,0,dpr,0,0);const W=cv.width/dpr,H=cv.height/dpr;ctx.fillStyle=bb?'#ece5cf':'#0c2036';ctx.fillRect(0,0,W,H);ctx.fillStyle=bb?'#bfb594':'#1c3a58';for(let x=10;x<W;x+=20)for(let y=10;y<H;y+=20)ctx.fillRect(x-1,y-1,2,2);
+ ctx.lineCap='round';ctx.lineJoin='round';
+ wires.forEach((x,i)=>{const a=P(byId(x.a.split(':')[0]),x.a.split(':')[1]),b=P(byId(x.b.split(':')[0]),x.b.split(':')[1]),v=pv[f(x.a)];ctx.lineWidth=(x==selW?3:0)+(bb?4:2);ctx.strokeStyle=bb?WC[i%6]:(v===1?'#ff6b5e':v===0?'#4d8bff':'#7a8aa0');wpath(a,b,i)});
+ if(wiring){ctx.strokeStyle='#ffb020';ctx.lineWidth=2;ctx.setLineDash([5,4]);wpath(P(byId(wiring.split(':')[0]),wiring.split(':')[1]),mouse);ctx.setLineDash([])}
+ comps.forEach(drawC);
+ comps.forEach(c=>T[c.t][2].forEach((p,i)=>{const[x,y]=P(c,i),v=pv[f(c.id+':'+i)],h=Math.hypot(mouse[0]-x,mouse[1]-y)<9;ctx.beginPath();ctx.arc(x,y,h?6:3.5,0,7);ctx.fillStyle=v===1?'#ff4d3d':v===0?'#4d8bff':'#8a8f98';ctx.fill();if(h){ctx.strokeStyle='#ffb020';ctx.lineWidth=2;ctx.stroke()}}));
+ scope();requestAnimationFrame(draw)}
+function drawC(c){const[w,h,pins]=T[c.t],g=GATES[c.t];ctx.save();ctx.translate(c.x,c.y);const lead=bb?'#a9afb6':'#7fb2e6',ink=bb?'#222':'#dbeafe';ctx.lineWidth=bb?3:2;ctx.strokeStyle=lead;ctx.fillStyle=ink;ctx.font='bold 11px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+ const L=(a,b,c2,d)=>{ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c2,d);ctx.stroke()},t=c.t;
+ if(t=='led'){L(20,0,20,60);if(bb){ctx.beginPath();ctx.arc(20,30,16,0,7);ctx.fillStyle=c.burnt?'#222':c.lit?'#ff4d3d':'#7a2a26';if(c.lit){ctx.shadowColor='#ff4d3d';ctx.shadowBlur=30}ctx.fill();ctx.shadowBlur=0}else{ctx.strokeStyle=ink;ctx.beginPath();ctx.moveTo(8,18);ctx.lineTo(32,18);ctx.lineTo(20,42);ctx.closePath();ctx.fillStyle=c.lit?'#ff4d3d':'rgba(0,0,0,0)';ctx.fill();ctx.stroke();L(8,42,32,42)}if(c.burnt){ctx.fillStyle='#fff';ctx.fillText('✕',20,30)}}
+ else if(t=='res'){L(0,15,80,15);if(bb){ctx.fillStyle='#d9b382';ctx.fillRect(15,7,50,16);['#7a3b12','#111','#b4651a'].forEach((q,i)=>{ctx.fillStyle=q;ctx.fillRect(24+i*10,7,5,16)})}else{ctx.strokeStyle=ink;ctx.strokeRect(15,8,50,14)}}
+ else if(t=='sw'||t=='btn'){L(0,20,15,20);L(45,20,60,20);if(bb){ctx.fillStyle='#444';if(t=='btn'){ctx.beginPath();ctx.arc(30,20,13,0,7);ctx.fill();ctx.fillStyle=c.on?'#7f1d1d':'#ef4444';ctx.beginPath();ctx.arc(30,20,9,0,7);ctx.fill()}else{ctx.fillRect(15,10,30,20);ctx.fillStyle=c.on?'#4ade80':'#bbb';ctx.fillRect(c.on?30:17,12,12,16)}}else{ctx.strokeStyle=ink;L(15,20,45,c.on?20:6)}}
+ else if(t=='vcc'){if(bb){ctx.fillStyle='#d33';ctx.fillRect(5,0,30,22);ctx.fillStyle='#fff';ctx.fillText('+5V',20,11);L(20,22,20,30)}else{ctx.strokeStyle=ink;L(20,30,20,12);L(8,12,32,12);ctx.fillText('+5V',20,4)}}
+ else if(t=='gnd'){if(bb){ctx.fillStyle='#222';ctx.fillRect(5,8,30,22);ctx.fillStyle='#fff';ctx.fillText('GND',20,19);L(20,0,20,8)}else{ctx.strokeStyle=ink;L(20,0,20,14);L(8,14,32,14);L(12,19,28,19);L(16,24,24,24)}}
+ else if(t=='clk'){L(60,20,45,20);if(bb){ctx.fillStyle='#6b4fb3';ctx.fillRect(0,5,45,30);ctx.fillStyle='#fff'}else{ctx.strokeStyle=ink;ctx.strokeRect(0,5,45,30)}ctx.fillText('CLK',22,20)}
+ else if(t=='mcu'){pins.forEach(p=>L(p[0],p[1],p[0]?88:12,p[1]));if(bb){ctx.fillStyle='#1e4fcf';ctx.fillRect(12,0,76,140);ctx.fillStyle='#fff'}else{ctx.strokeStyle=ink;ctx.strokeRect(12,0,76,140)}ctx.fillText('MCU',50,70);ctx.font='9px system-ui';pins.forEach(p=>{ctx.textAlign=p[0]?'right':'left';ctx.fillText(p[2],p[0]?84:16,p[1])})}
+ else if(g){const n=t=='not';pins.forEach(p=>L(p[0],p[1],p[0]?(g[3]?73:65):15,p[1]));if(bb){ctx.fillStyle='#1b1b1f';ctx.fillRect(15,5,50,50);ctx.fillStyle='#444';ctx.beginPath();ctx.arc(40,5,5,0,Math.PI);ctx.fill();ctx.fillStyle='#fff';ctx.fillText(g[0],40,24);ctx.fillText(t.toUpperCase(),40,40)}else{ctx.strokeStyle=ink;ctx.strokeRect(15,5,50,50);ctx.font='bold 16px system-ui';ctx.fillText(g[1],40,30);if(g[3]){ctx.fillStyle='#0c2036';ctx.beginPath();ctx.arc(69,30,4,0,7);ctx.fill();ctx.stroke()}}}
+ if(c==sel){ctx.setLineDash([4,3]);ctx.strokeStyle='#ffb020';ctx.lineWidth=1.5;ctx.strokeRect(-5,-5,w+10,h+10)}ctx.restore()}
+function scope(){const s=$('#sc'),x=s.getContext('2d'),W=s.width,H=s.height;x.fillStyle='#08120d';x.fillRect(0,0,W,H);x.strokeStyle='#17361f';x.lineWidth=1;for(let i=1;i<10;i++){x.beginPath();x.moveTo(W*i/10,0);x.lineTo(W*i/10,H);x.stroke()}for(let i=1;i<4;i++){x.beginPath();x.moveTo(0,H*i/4);x.lineTo(W,H*i/4);x.stroke()}
+ probes.forEach((p,ch)=>{if(!p)return;x.strokeStyle=ch?'#22d3ee':'#ffb020';x.lineWidth=2.5;x.beginPath();const top=ch?H*.55:H*.08,hh=H*.32;p.h.forEach((v,i)=>{const px=i*W/240,py=top+(v>0?0:v==0?hh:hh/2);i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke();x.fillStyle=x.strokeStyle;x.font='18px system-ui';x.fillText('CH'+(ch+1)+' '+p.n,8,top-0+16)})}
+const pos=e=>{const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+const pinAt=([x,y])=>{for(const c of comps)for(let i=0;i<T[c.t][2].length;i++){const q=P(c,i);if(Math.hypot(q[0]-x,q[1]-y)<9)return c.id+':'+i}};
+const compAt=([x,y])=>[...comps].reverse().find(c=>x>=c.x-4&&x<=c.x+T[c.t][0]+4&&y>=c.y-4&&y<=c.y+T[c.t][1]+4);
+const wireAt=([x,y])=>wires.find(q=>{const a=P(byId(q.a.split(':')[0]),q.a.split(':')[1]),b=P(byId(q.b.split(':')[0]),q.b.split(':')[1]),dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy||1,t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/l));return Math.hypot(a[0]+t*dx-x,a[1]+t*dy-y)<7});
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);const m=mouse=pos(e),pk=pinAt(m);
+ if(probeMode){if(pk){lastP=pk;slot^=1;const c=byId(pk.split(':')[0]);probes[slot]={k:pk,h:[],n:T[c.t][3].replace(/ \(.*/,'')+'.'+T[c.t][2][pk.split(':')[1]][2]}}return}
+ if(pk){if(wiring){if(wiring!=pk)wires.push({a:wiring,b:pk});wiring=null}else wiring=pk;drag={pin:1,m};return}
+ wiring=null;const c=compAt(m);if(c){sel=c;selW=null;drag={c,ox:m[0]-c.x,oy:m[1]-c.y,moved:0,m};if(c.t=='btn')c.on=1}else{sel=null;selW=wireAt(m)||null}info()};
+cv.onpointermove=e=>{const m=mouse=pos(e);if(drag&&drag.c){if(Math.hypot(m[0]-drag.m[0],m[1]-drag.m[1])>4)drag.moved=1;if(drag.moved){drag.c.x=Math.round((m[0]-drag.ox)/10)*10;drag.c.y=Math.round((m[1]-drag.oy)/10)*10}}};
+cv.onpointerup=e=>{const m=pos(e);if(drag&&drag.pin&&wiring){const pk=pinAt(m);if(pk&&pk!=wiring&&Math.hypot(m[0]-drag.m[0],m[1]-drag.m[1])>12){wires.push({a:wiring,b:pk});wiring=null}}
+ if(drag&&drag.c){const c=drag.c;if(!drag.moved){if(c.t=='sw')c.on^=1;if(c.t=='led')c.burnt=0}if(c.t=='btn')c.on=0}drag=null};
+function del(){if(sel){wires=wires.filter(x=>!x.a.startsWith(sel.id+':')&&!x.b.startsWith(sel.id+':'));comps=comps.filter(c=>c!=sel);sel=null}else if(selW){wires=wires.filter(x=>x!=selW);selW=null}info()}
+$('#del').onclick=del;document.onkeydown=e=>{if(e.target.tagName=='TEXTAREA')return;if(e.key=='Delete'||e.key=='Backspace')del();if(e.key=='Escape')wiring=null};
+$('#run').onclick=e=>{run=!run;e.target.textContent=run?'Pause':'Run';e.target.classList.toggle('on',run);if(!run)$('#st').textContent='Paused'};
+$('#view').onclick=e=>{bb=!bb;e.target.textContent='View: '+(bb?'Breadboard':'Schematic')};
+$('#probe').onclick=e=>{probeMode=!probeMode;e.target.classList.toggle('on',probeMode);cv.style.cursor=probeMode?'crosshair':'default'};
+$('#clr').onclick=()=>{comps=[];wires=[];sel=selW=wiring=null;pv={};probes=[null,null];lastP=null;info()};
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#tabs button,.tab').forEach(x=>x.classList.remove('on'));b.classList.add('on');$('#'+b.dataset.t).classList.add('on')});
+const dump=()=>JSON.stringify({comps,wires,nid,code:$('#src').value}),load=s=>{const d=JSON.parse(s);comps=d.comps;wires=d.wires;nid=d.nid;$('#src').value=d.code;sel=selW=wiring=null;pv={};probes=[null,null];lastP=null;comps.forEach(c=>c.burnt=0);compile();info()};
+const msg=t=>$('#pm').textContent=t;
+$('#sv').onclick=()=>{try{localStorage.setItem('logiclab',dump());msg('Saved in this browser.')}catch(e){msg('Saving is blocked here. Use Export instead.')}};
+$('#ld').onclick=()=>{try{const s=localStorage.getItem('logiclab');s?(load(s),msg('Loaded.')):msg('Nothing saved yet.')}catch(e){msg('Loading is blocked here. Use Import instead.')}};
+$('#ex2').onclick=()=>{$('#js').value=dump();$('#js').select();msg('Copy this text to keep your circuit.')};
+$('#im').onclick=()=>{try{load($('#js').value);msg('Imported.')}catch(e){msg('That text is not a valid circuit.')}};
+$('#ex').onclick=()=>{$('#clr').onclick();const v=add('vcc',40,40),s1=add('sw',120,100),s2=add('sw',120,200),a=add('and',260,140),r=add('res',380,155),l=add('led',480,170),g=add('gnd',480,260);
+ w(v,0,s1,0);w(v,0,s2,0);w(s1,1,a,0);w(s2,1,a,1);w(a,2,r,0);w(r,1,l,0);w(l,1,g,0);sel=a;info()};
+$('#ex').onclick();compile();draw();
+</script></body></html>
